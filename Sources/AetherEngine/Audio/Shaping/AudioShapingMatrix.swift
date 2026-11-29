@@ -14,7 +14,7 @@ import AetherLibswresample
 ///
 /// The matrix is not normalized: a fold that sums past full scale, and a lift on top of it, is caught
 /// by the limiter in `AudioShapingGraph`, which runs whenever shaping is active. Normalizing
-/// instead would buy headroom by turning everything down by the worst-case sum (7.6 dB on a 5.1 fold),
+/// instead would buy headroom by turning everything down by the worst-case sum (7.7 dB on a 5.1 fold),
 /// which is the opposite of what a viewer who cannot hear the dialogue asked for.
 enum AudioShapingMatrix {
 
@@ -27,7 +27,8 @@ enum AudioShapingMatrix {
         input rawInput: UnsafePointer<AVChannelLayout>,
         output rawOutput: UnsafePointer<AVChannelLayout>,
         dialogueGain: Double,
-        lfeMixLevel: Double = 0
+        lfeMixLevel: Double = 0,
+        foldGain: Double = 1
     ) -> [Double]? {
         let inCount = Int(rawInput.pointee.nb_channels)
         let outCount = Int(rawOutput.pointee.nb_channels)
@@ -39,7 +40,7 @@ enum AudioShapingMatrix {
         return withUnsafePointer(to: &inLayout) { input in
             withUnsafePointer(to: &outLayout) { output in
                 coefficients(resolvedInput: input, output: output, inCount: inCount, outCount: outCount,
-                             dialogueGain: dialogueGain, lfeMixLevel: lfeMixLevel)
+                             dialogueGain: dialogueGain, lfeMixLevel: lfeMixLevel, foldGain: foldGain)
             }
         }
     }
@@ -58,11 +59,15 @@ enum AudioShapingMatrix {
         inCount: Int,
         outCount: Int,
         dialogueGain: Double,
-        lfeMixLevel: Double
+        lfeMixLevel: Double,
+        foldGain: Double
     ) -> [Double]? {
         let lift = dialogueGain.isFinite && dialogueGain > 1 ? dialogueGain : 1
         // Same layout in and out folds nothing, so the LFE level has nothing to act on there.
         let lfe = lfeMixLevel.isFinite && lfeMixLevel > 0 ? lfeMixLevel : 0
+        // Only a fold into fewer channels is turned down: a relabel of the same count (a Dolby 5.1(side)
+        // into the bridge's default 5.1) moves each channel whole.
+        let gain = outCount < inCount && foldGain.isFinite && foldGain > 0 ? foldGain : 1
         if lift == 1, av_channel_layout_compare(input, output) == 0 { return nil }
 
         var matrix = [Double](repeating: 0, count: inCount * outCount)
@@ -77,10 +82,12 @@ enum AudioShapingMatrix {
                               buf.baseAddress, inCount, AV_MATRIX_ENCODING_NONE, nil)
         }
         guard built >= 0 else { return nil }
-        guard lift > 1 else { return matrix }
 
-        if let centre = frontCentreIndex(of: input) {
+        if lift > 1, let centre = frontCentreIndex(of: input) {
             for o in 0..<outCount { matrix[o * inCount + centre] *= lift }
+        }
+        if gain != 1 {
+            for i in matrix.indices { matrix[i] *= gain }
         }
         return matrix
     }
@@ -100,10 +107,11 @@ enum AudioShapingMatrix {
         input: UnsafePointer<AVChannelLayout>,
         output: UnsafePointer<AVChannelLayout>,
         dialogueGain: Double,
-        lfeMixLevel: Double
+        lfeMixLevel: Double,
+        foldGain: Double = 1
     ) -> Bool {
         guard let matrix = coefficients(input: input, output: output, dialogueGain: dialogueGain,
-                                        lfeMixLevel: lfeMixLevel) else { return true }
+                                        lfeMixLevel: lfeMixLevel, foldGain: foldGain) else { return true }
         let ret = matrix.withUnsafeBufferPointer { buf in
             swr_set_matrix(swr, buf.baseAddress, input.pointee.nb_channels)
         }

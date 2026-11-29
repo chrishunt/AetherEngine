@@ -134,10 +134,11 @@ Notes:
 
 | File | What it does |
 | --- | --- |
-| `AudioShaping.swift` | `AudioShaping` (channel cap, dialogue lift, compressor, loudness target, LFE level in the fold, binaural) and `AudioShapingState`: the host's request and the published answer (AE#923). |
-| `AudioShapingMatrix.swift` | The cap, the centre lift and the LFE level as one libswresample remix matrix. |
-| `AudioShapingStage.swift` | The matrix, graph and loudness normalizer as one object for `AudioBridge` and `AudioDecoder`: rebuilds the graph when the source layout, the rate or the dialogue route changes, and carries the loudness measurement and the held tail across (AUD-203, AUD-207). |
+| `AudioShaping.swift` | `AudioShaping` (channel cap, dialogue lift, compressor, loudness target, LFE level in the fold, fold gain, binaural) and `AudioShapingState`: the host's request and the published answer (AE#923). |
+| `AudioShapingMatrix.swift` | The cap, the centre lift, the LFE level and the fold gain as one libswresample remix matrix. |
+| `AudioShapingStage.swift` | The matrix, graph and loudness normalizer as one object for `AudioBridge` and `AudioDecoder`: rebuilds the graph when the source layout, the rate or the dialogue route changes, and carries the loudness measurement and the held tail across (AUD-203, AUD-207). Owns the level meter. |
 | `AudioShapingGraph.swift` | The libavfilter graph after the remix: dialoguenhance + pan on stereo, acompressor, alimiter, aformat. Runs on its own sample counter so its latency never reaches the timeline. |
+| `AudioLevelMeter.swift` | The `[AudioShaping] levels` log: BS.1770 loudness, peak and time over the limiter's ceiling, per minute of the source and per session. |
 | `LoudnessNormalizer.swift` | The loudness target (AE#1036): BS.1770 integrated loudness over what has played, and the bounded, latency-free gain toward the target, applied in front of the graph. |
 | `BinauralRenderer.swift` | The headphone render: an offline `AUSpatialMixer` (ambience bed, headphone output type, no head tracking) that turns a labelled multichannel bed into binaural stereo, and the FFmpeg-to-CoreAudio channel label map it places the bed by. |
 

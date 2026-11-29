@@ -10,7 +10,16 @@ the public-API contract.
 
 ## [Unreleased]
 
-_Nothing yet._
+### Added
+
+- **`AudioShaping.foldGainDB` turns a fold down (Pizza Night fork).** A film folded to stereo with the LFE at
+  the cinema level sums past full scale in every loud scene, so the limiter carried much of it. The gain scales
+  the whole fold, LFE included, before the limiter (-24 to 0 dB); a source that is not folded is untouched.
+- **A cap alone leaves a track it already fits on stream copy (Pizza Night fork).** A stereo cap with an LFE
+  level and fold gain decoded, limited and re-encoded every stereo track for nothing it changed.
+- **Shaped audio logs its levels (Pizza Night fork).** One `[AudioShaping] levels` line per minute of the
+  source and one per session: BS.1770 loudness, peak, and seconds above the limiter's -1 dBFS ceiling. See
+  `docs/formats.md`.
 
 ## [7.77.0] - 2026-11-28
 

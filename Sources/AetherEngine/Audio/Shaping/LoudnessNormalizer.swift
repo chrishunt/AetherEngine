@@ -109,6 +109,16 @@ final class LoudnessNormalizer {
 
     static func lufs(_ energy: Double) -> Double { -0.691 + 10 * log10(energy) }
 
+    /// Adds what `other` measured to this measurement, as if this one had measured it too, so
+    /// `AudioLevelMeter` can sum its minutes into a session while filtering each sample once. The
+    /// blocks that would have straddled the join are not counted.
+    func absorb(_ other: LoudnessNormalizer) {
+        for b in 0..<Self.bins {
+            histogramEnergy[b] += other.histogramEnergy[b]
+            histogramCount[b] += other.histogramCount[b]
+        }
+    }
+
     /// Applies the gain to `frames` frames of interleaved Float32 from `input` into `output`, then
     /// measures `input`.
     func process(_ input: UnsafePointer<Float>, into output: UnsafeMutablePointer<Float>, frames: Int) {
@@ -133,7 +143,9 @@ final class LoudnessNormalizer {
         return gainDB
     }
 
-    private func measure(_ samples: UnsafePointer<Float>, frames: Int) {
+    /// Measures `frames` frames of interleaved Float32 without applying anything. `AudioLevelMeter`
+    /// uses it on its own instances, whose gain is never read.
+    func measure(_ samples: UnsafePointer<Float>, frames: Int) {
         for f in 0..<frames {
             var sum = 0.0
             for c in 0..<channels where weights[c] > 0 {
