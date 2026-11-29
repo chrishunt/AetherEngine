@@ -47,6 +47,18 @@ public struct AudioShaping: Sendable, Equatable, Hashable {
     /// stereo link, whose subwoofer only hears what is low in left and right.
     public var lfeMixDB: Double?
 
+    /// Gain on a fold, in dB, clamped to `foldGainRange`; 0 leaves it as it is. Every coefficient of
+    /// the remix matrix is scaled by it whenever a `maxChannels` cap folds the source into fewer
+    /// channels, so the whole fold moves together, LFE included, before the limiter sees it. A
+    /// source that is not folded (mono, stereo under a stereo cap, a binaural bed) is untouched.
+    ///
+    /// The fold is not normalized, so a loud scene in a film sums past full scale and the limiter
+    /// carries it. That suits a listener who wants the dialogue louder; a stereo system with real
+    /// bass that wants the film's peaks kept turns the fold down instead and turns the amplifier
+    /// up. -7.7 dB is the A/52 normalization of a 5.1 Lo/Ro fold, which no 5.1 fold without an LFE
+    /// can sum past. Like `lfeMixDB`, on its own it does not make shaping active.
+    public var foldGainDB: Double
+
     /// Render a multichannel source to binaural stereo for headphones instead of folding it: every
     /// channel becomes a virtual speaker at its own direction (surrounds beside and behind, heights
     /// above) through Apple's `AUSpatialMixer` with a generic or, where the system offers one, the
@@ -60,14 +72,20 @@ public struct AudioShaping: Sendable, Equatable, Hashable {
     public var binaural: Bool
 
     public init(maxChannels: Int? = nil, dialogueGainDB: Double = 0, compressor: Compressor? = nil,
-                loudnessTargetLUFS: Double? = nil, lfeMixDB: Double? = nil, binaural: Bool = false) {
+                loudnessTargetLUFS: Double? = nil, lfeMixDB: Double? = nil, binaural: Bool = false,
+                foldGainDB: Double = 0) {
         self.maxChannels = maxChannels
         self.dialogueGainDB = dialogueGainDB
         self.compressor = compressor
         self.loudnessTargetLUFS = loudnessTargetLUFS
         self.lfeMixDB = lfeMixDB
         self.binaural = binaural
+        self.foldGainDB = foldGainDB
     }
+
+    /// The fold gains the engine takes. It only ever turns a fold down: a fold already sums louder
+    /// than its source, and the limiter, not a gain, is what keeps it under full scale.
+    public static let foldGainRange: ClosedRange<Double> = -24 ... 0
 
     /// The LFE levels the engine takes. +10 dB is the cinema LFE playback gain, nobody needs more.
     public static let lfeMixRange: ClosedRange<Double> = -20 ... 10
@@ -144,7 +162,9 @@ public struct AudioShaping: Sendable, Equatable, Hashable {
                          t.isFinite ? min(max(t, Self.loudnessTargetRange.lowerBound), Self.loudnessTargetRange.upperBound) : nil },
                      lfeMixDB: lfeMixDB.flatMap { db in
                          db.isFinite ? min(max(db, Self.lfeMixRange.lowerBound), Self.lfeMixRange.upperBound) : nil },
-                     binaural: binaural)
+                     binaural: binaural,
+                     foldGainDB: Compressor.clamp(foldGainDB, Self.foldGainRange.lowerBound,
+                                                  Self.foldGainRange.upperBound, fallback: 0))
     }
 
     /// Whether this value asks for anything at all. An inactive value leaves every route as it was.
@@ -190,6 +210,9 @@ public struct AudioShaping: Sendable, Equatable, Hashable {
     /// Linear `lfe_mix_level` for the fold; 0 drops the LFE.
     var lfeMixLevel: Double { clamped.lfeMixDB.map { pow(10, $0 / 20) } ?? 0 }
 
+    /// Linear gain on every coefficient of a fold; 1 leaves it as it is.
+    var foldGain: Double { pow(10, clamped.foldGainDB / 20) }
+
     /// One line naming what is in force ("off", "max 2 ch, dialogue +6.0 dB, ..."), the wording the
     /// engine's own log uses.
     public var summary: String {
@@ -202,6 +225,7 @@ public struct AudioShaping: Sendable, Equatable, Hashable {
         }
         if let t = c.loudnessTargetLUFS { parts.append(String(format: "loudness %.0f LUFS", t)) }
         if let l = c.lfeMixDB { parts.append(String(format: "LFE %+.1f dB", l)) }
+        if c.foldGainDB != 0 { parts.append(String(format: "fold %+.1f dB", c.foldGainDB)) }
         if c.binaural { parts.append("binaural") }
         return parts.isEmpty ? "off" : parts.joined(separator: ", ")
     }

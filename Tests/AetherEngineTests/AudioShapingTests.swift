@@ -114,11 +114,47 @@ struct AudioShapingTests {
 
     // MARK: - The LFE in a fold (AE#1044)
 
-    private func fold(_ input: String, _ output: String, dialogueGain: Double = 1, lfeMixDB: Double?) -> [Double]? {
-        let level = AudioShaping(lfeMixDB: lfeMixDB).lfeMixLevel
+    private func fold(_ input: String, _ output: String, dialogueGain: Double = 1, lfeMixDB: Double?,
+                      foldGainDB: Double = 0) -> [Double]? {
+        let shaping = AudioShaping(lfeMixDB: lfeMixDB, foldGainDB: foldGainDB)
         return withLayouts(input, output) {
-            AudioShapingMatrix.coefficients(input: $0, output: $1, dialogueGain: dialogueGain, lfeMixLevel: level)
+            AudioShapingMatrix.coefficients(input: $0, output: $1, dialogueGain: dialogueGain,
+                                            lfeMixLevel: shaping.lfeMixLevel, foldGain: shaping.foldGain)
         }
+    }
+
+    // MARK: - The fold gain (Pizza Night fork)
+
+    @Test("a fold gain scales every coefficient of the fold, the LFE and a lifted centre included")
+    func foldGainScalesTheFold() throws {
+        let gain = pow(10, -12.0 / 20)
+        for (input, output) in [("5.1", "stereo"), ("7.1", "stereo"), ("7.1", "5.1")] {
+            let plain = try #require(fold(input, output, dialogueGain: 2, lfeMixDB: 7))
+            let quieter = try #require(fold(input, output, dialogueGain: 2, lfeMixDB: 7, foldGainDB: -12))
+            #expect(plain.count == quieter.count)
+            for i in plain.indices {
+                #expect(abs(quieter[i] - plain[i] * gain) < 1e-12, "\(input) to \(output), coefficient \(i)")
+            }
+        }
+    }
+
+    @Test("a fold gain leaves a source that is not folded alone")
+    func foldGainNeedsAFold() throws {
+        #expect(fold("stereo", "stereo", lfeMixDB: 7, foldGainDB: -12) == nil, "stereo keeps libswresample's default")
+        let lifted = try #require(fold("5.1", "5.1", dialogueGain: 2, lfeMixDB: nil, foldGainDB: -12))
+        let plain = try #require(fold("5.1", "5.1", dialogueGain: 2, lfeMixDB: nil))
+        #expect(lifted == plain, "a lift with no fold is not turned down")
+    }
+
+    @Test("a fold gain alone is not active shaping, is clamped to a cut and named")
+    func foldGainValue() {
+        #expect(!AudioShaping(foldGainDB: -12).isActive)
+        #expect(AudioShaping(maxChannels: 2, foldGainDB: -12).isActive)
+        #expect(AudioShaping(foldGainDB: 6).clamped.foldGainDB == 0, "it never raises a fold")
+        #expect(AudioShaping(foldGainDB: -99).clamped.foldGainDB == AudioShaping.foldGainRange.lowerBound)
+        #expect(AudioShaping(foldGainDB: .nan).clamped.foldGainDB == 0)
+        #expect(AudioShaping().foldGain == 1)
+        #expect(AudioShaping(maxChannels: 2, lfeMixDB: 7, foldGainDB: -12).summary == "max 2 ch, LFE +7.0 dB, fold -12.0 dB")
     }
 
     @Test("5.1 to stereo without a level drops the LFE, as before")
@@ -483,6 +519,22 @@ struct AudioShapingTests {
         #expect(abs(atZero - expected) < 0.5, "LFE against the fronts at 0 dB: \(atZero) dB, expected \(expected)")
         #expect(abs((atZero - atMinusSix) - 6) < 0.5, "-6 dB moved the LFE by \(atZero - atMinusSix) dB")
         #expect(dropped < atZero - 40, "without a level the LFE is gone: \(dropped) dB")
+    }
+
+    @Test("a fold gain turns the bridged fold down by what was asked, the LFE with it")
+    func bridgedFoldGain() throws {
+        // Quiet enough that the full-strength fold, centre tone included, stays under the limiter.
+        let wav = makeDialogueWAV(channels: 6, amplitude: 0.1, lfeHz: 60)
+        func levels(_ shaping: AudioShaping) throws -> (fronts: Double, lfe: Double) {
+            let out = try bridgedLeftChannel(sourceChannels: 6, shaping: shaping, wav: wav)
+            #expect(out.channels == 2)
+            let body = Array(out.left.dropFirst(4800).prefix(9600))
+            return (20 * log10(level(body, hz: 250)), 20 * log10(level(body, hz: 60)))
+        }
+        let plain = try levels(AudioShaping(maxChannels: 2, lfeMixDB: 7))
+        let quieter = try levels(AudioShaping(maxChannels: 2, lfeMixDB: 7, foldGainDB: -12))
+        #expect(abs((plain.fronts - quieter.fronts) - 12) < 0.5, "fronts moved \(plain.fronts - quieter.fronts) dB")
+        #expect(abs((plain.lfe - quieter.lfe) - 12) < 0.5, "LFE moved \(plain.lfe - quieter.lfe) dB")
     }
 
     @Test("the software decoder carries the cap and the lift")

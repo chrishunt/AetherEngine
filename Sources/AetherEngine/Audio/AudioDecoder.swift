@@ -388,6 +388,7 @@ final class AudioDecoder: @unchecked Sendable {
     func close() {
         stateLock.lock()
         defer { stateLock.unlock() }
+        shapingStage?.finishLevels()
         if codecContext != nil {
             avcodec_free_context(&codecContext)
         }

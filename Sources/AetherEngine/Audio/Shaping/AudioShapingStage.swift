@@ -33,6 +33,8 @@ final class AudioShapingStage {
     private var rendererLayout = AVChannelLayout()
     private var rendered: [Float] = []
     private var mismatchLogged = false
+    /// Logs the levels the graph is handed; built with the first graph, follows its rate and layout.
+    private var meter: AudioLevelMeter?
 
     init(shaping: AudioShaping, outputFormat: AVSampleFormat) {
         self.shaping = shaping.clamped
@@ -40,6 +42,7 @@ final class AudioShapingStage {
     }
 
     deinit {
+        meter?.finish()
         av_channel_layout_uninit(&outputLayout)
         av_channel_layout_uninit(&rendererLayout)
     }
@@ -123,7 +126,8 @@ final class AudioShapingStage {
     func applyMatrix(to swr: OpaquePointer, input: UnsafePointer<AVChannelLayout>,
                      output: UnsafePointer<AVChannelLayout>) -> Bool {
         AudioShapingMatrix.apply(to: swr, input: input, output: output,
-                                 dialogueGain: shaping.dialogueGain, lfeMixLevel: shaping.lfeMixLevel)
+                                 dialogueGain: shaping.dialogueGain, lfeMixLevel: shaping.lfeMixLevel,
+                                 foldGain: shaping.foldGain)
     }
 
     /// Whether `configure` with these parameters would replace the graph: the rate, the output
@@ -180,12 +184,27 @@ final class AudioShapingStage {
         sampleRate = newRate
         av_channel_layout_uninit(&outputLayout)
         av_channel_layout_copy(&outputLayout, newLayout)
+        if graph != nil {
+            if let meter {
+                meter.rebind(sampleRate: newRate, layout: newLayout)
+            } else {
+                meter = AudioLevelMeter(sampleRate: newRate, layout: newLayout, summary: shaping.summary)
+            }
+        }
         return graph != nil
     }
 
+    /// Logs the levels measured so far (`AudioLevelMeter`). Owners call it when they close; the stage
+    /// also does when it goes away. Once is all it does.
+    func finishLevels() { meter?.finish() }
+
     /// `channels` is the width of `samples`: the bed `resamplerLayout` asked for, or the output's.
-    func process(_ samples: UnsafePointer<Float>, frames: Int, channels: Int, pts: Int64?, emit: Emit) {
+    /// `pts` is in samples at the output rate. `sourceSeconds`, where the owner stamps its own output
+    /// and passes no `pts`, is where `samples` sit in the source, for the level log.
+    func process(_ samples: UnsafePointer<Float>, frames: Int, channels: Int, pts: Int64?,
+                 sourceSeconds: Double? = nil, emit: Emit) {
         guard let graph else { return }
+        let seconds = sourceSeconds ?? pts.flatMap { sampleRate > 0 ? Double($0) / Double(sampleRate) : nil }
         guard let renderer, channels == renderer.inputChannels, channels != Int(outputLayout.nb_channels) else {
             if channels != Int(outputLayout.nb_channels) {
                 if !mismatchLogged {
@@ -195,12 +214,14 @@ final class AudioShapingStage {
                 }
                 return
             }
+            meter?.measure(samples, frames: frames, channels: channels, seconds: seconds)
             graph.process(samples, frames: frames, pts: pts, emit: emit)
             return
         }
         if rendered.count < frames * 2 { rendered = [Float](repeating: 0, count: frames * 2) }
         rendered.withUnsafeMutableBufferPointer { out in
             renderer.render(.interleaved(samples), frames: frames, into: out.baseAddress!)
+            meter?.measure(UnsafePointer(out.baseAddress!), frames: frames, channels: 2, seconds: seconds)
             graph.process(UnsafePointer(out.baseAddress!), frames: frames, pts: pts, emit: emit)
         }
     }

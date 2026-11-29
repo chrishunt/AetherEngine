@@ -816,6 +816,7 @@ AVPlayer ends a muxed HLS item the moment its audio runs out, however much video
 | Night mode | `compressor` | Compresses dynamics |
 | Loudness target | `loudnessTargetLUFS` | Raises a quiet source to a programme loudness (AE#1036) |
 | LFE in the fold | `lfeMixDB` | Keeps the LFE when the cap folds it away (AE#1044) |
+| Fold gain | `foldGainDB` | Turns a fold down, LFE included, for headroom under the limiter |
 | Binaural | `binaural` | Renders surround and heights to stereo for headphones |
 
 **Channel cap (`maxChannels`).** The source is folded to at most that many channels with libswresample's own downmix (centre and surrounds at -3 dB, LFE dropped), the same fold the route would otherwise make. A cap decides the bridge encoder as a source with that many channels would, so a 5.1 source capped to stereo is FLAC, not stereo E-AC-3. A source is never upmixed.
@@ -825,8 +826,16 @@ AVPlayer ends a muxed HLS item the moment its audio runs out, however much video
 - **Who needs it.** A 2.1 system behind a stereo link, for example a TV that sends 2.0 PCM over optical to a stereo streamer with a subwoofer. That subwoofer only hears what is low in left and right, so whatever lives only in the `.1` of a film never reaches it.
 - **What the number means.** It is libswresample's `lfe_mix_level`. On stereo out each side gets the LFE 3 dB below the value, on mono out the one channel gets it at the value. Measured on a 5.1 fixture capped to stereo: at 0 dB the LFE arrives at 0.707 of its level on each side, at -6 dB it is 6.0 dB lower, without a level it is gone.
 - **When it does nothing.** Only a cap that folds the LFE away uses it. A cap that keeps an LFE (7.1 capped to 6 channels is 5.1) leaves it discrete. Without a cap the value is stored but nothing is active, so it does not move a stream-copied track onto the bridge.
-- **Headroom.** The fold stays unnormalized. A loud LFE summed into loud fronts is caught by the limiter below.
+- **Headroom.** The fold stays unnormalized. A loud LFE summed into loud fronts is caught by the limiter below, unless `foldGainDB` turns the fold down.
 - A second LFE (`LOW_FREQUENCY_2`) is not folded.
+
+**Fold gain (`foldGainDB`, -24 to 0 dB).** Scales every coefficient of a fold, the LFE and a lifted centre included, so the whole fold moves together before the limiter sees it.
+
+- **Who needs it.** A film folded to stereo sums past full scale whenever its channels are loud together: front, centre and surround at half scale each already reach 1.2, and the worst case of a 5.1 fold is 7.7 dB over, more with the LFE at the cinema +10 dB. A listener who wants the dialogue louder takes that limiting; a stereo system with real bass that wants the film's peaks kept turns the fold down and the amplifier up. -7.7 dB is the A/52 normalization of a 5.1 Lo/Ro fold.
+- **When it does nothing.** Only a fold uses it. Mono, stereo under a stereo cap and a binaural bed are untouched, and on its own it is not active shaping.
+- **Measured.** On a 5.1 fixture capped to stereo with the LFE at +7 dB, -12 dB moves the fronts and the LFE 12.0 dB each.
+
+**Levels in the log (`AudioLevelMeter`).** Whenever a shaping graph runs, the engine logs what reaches it, before the loudness target's gain, the compressor and the limiter: one `[AudioShaping] levels` line per minute of the source (its BS.1770 loudness, its peak, and the seconds above -1 dBFS, which is the time the limiter acts when neither of the two runs) stamped with the source's own time, and one for the whole session with the shaping in force when the bridge or decoder closes. A host compares titles with it and tunes `foldGainDB` and `lfeMixDB` from what was measured. It costs two biquads, a comparison and a maximum per sample per channel, and a line per minute.
 
 **Dialogue lift (`dialogueGainDB`, up to 12 dB).**
 

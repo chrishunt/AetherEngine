@@ -133,7 +133,9 @@ final class LoudnessNormalizer {
         return gainDB
     }
 
-    private func measure(_ samples: UnsafePointer<Float>, frames: Int) {
+    /// Measures `frames` frames of interleaved Float32 without applying anything. `AudioLevelMeter`
+    /// uses it on its own instances, whose gain is never read.
+    func measure(_ samples: UnsafePointer<Float>, frames: Int) {
         for f in 0..<frames {
             var sum = 0.0
             for c in 0..<channels where weights[c] > 0 {

@@ -27,7 +27,8 @@ enum AudioShapingMatrix {
         input rawInput: UnsafePointer<AVChannelLayout>,
         output rawOutput: UnsafePointer<AVChannelLayout>,
         dialogueGain: Double,
-        lfeMixLevel: Double = 0
+        lfeMixLevel: Double = 0,
+        foldGain: Double = 1
     ) -> [Double]? {
         let inCount = Int(rawInput.pointee.nb_channels)
         let outCount = Int(rawOutput.pointee.nb_channels)
@@ -39,7 +40,7 @@ enum AudioShapingMatrix {
         return withUnsafePointer(to: &inLayout) { input in
             withUnsafePointer(to: &outLayout) { output in
                 coefficients(resolvedInput: input, output: output, inCount: inCount, outCount: outCount,
-                             dialogueGain: dialogueGain, lfeMixLevel: lfeMixLevel)
+                             dialogueGain: dialogueGain, lfeMixLevel: lfeMixLevel, foldGain: foldGain)
             }
         }
     }
@@ -58,12 +59,15 @@ enum AudioShapingMatrix {
         inCount: Int,
         outCount: Int,
         dialogueGain: Double,
-        lfeMixLevel: Double
+        lfeMixLevel: Double,
+        foldGain: Double
     ) -> [Double]? {
         let lift = dialogueGain.isFinite && dialogueGain > 1 ? dialogueGain : 1
-        // Same layout in and out folds nothing, so the LFE level has nothing to act on there.
+        // Same layout in and out folds nothing, so the LFE level and the fold gain have nothing to act on there.
         let lfe = lfeMixLevel.isFinite && lfeMixLevel > 0 ? lfeMixLevel : 0
-        if lift == 1, av_channel_layout_compare(input, output) == 0 { return nil }
+        let folds = av_channel_layout_compare(input, output) != 0
+        let gain = folds && foldGain.isFinite && foldGain > 0 ? foldGain : 1
+        if lift == 1, !folds { return nil }
 
         var matrix = [Double](repeating: 0, count: inCount * outCount)
         // rematrix_volume stays 0: any positive value makes swr_build_matrix2 rescale a full
@@ -77,10 +81,12 @@ enum AudioShapingMatrix {
                               buf.baseAddress, inCount, AV_MATRIX_ENCODING_NONE, nil)
         }
         guard built >= 0 else { return nil }
-        guard lift > 1 else { return matrix }
 
-        if let centre = frontCentreIndex(of: input) {
+        if lift > 1, let centre = frontCentreIndex(of: input) {
             for o in 0..<outCount { matrix[o * inCount + centre] *= lift }
+        }
+        if gain != 1 {
+            for i in matrix.indices { matrix[i] *= gain }
         }
         return matrix
     }
@@ -100,10 +106,11 @@ enum AudioShapingMatrix {
         input: UnsafePointer<AVChannelLayout>,
         output: UnsafePointer<AVChannelLayout>,
         dialogueGain: Double,
-        lfeMixLevel: Double
+        lfeMixLevel: Double,
+        foldGain: Double = 1
     ) -> Bool {
         guard let matrix = coefficients(input: input, output: output, dialogueGain: dialogueGain,
-                                        lfeMixLevel: lfeMixLevel) else { return true }
+                                        lfeMixLevel: lfeMixLevel, foldGain: foldGain) else { return true }
         let ret = matrix.withUnsafeBufferPointer { buf in
             swr_set_matrix(swr, buf.baseAddress, input.pointee.nb_channels)
         }

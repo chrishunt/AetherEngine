@@ -590,6 +590,7 @@ final class AudioBridge: @unchecked Sendable {
     func close() {
         opLock.lock()
         defer { opLock.unlock() }
+        shapingStage?.finishLevels()
         cleanup()
         publishLiveBytes()
     }
@@ -1313,8 +1314,12 @@ final class AudioBridge: @unchecked Sendable {
             stats.framesDroppedBeforeFIFO += 1
             return
         }
-        // The bridge stamps from its own sample counter (`nextEncoderPTS`), so no pts rides along.
-        shapingStage?.process(floats, frames: Int(produced), channels: channels, pts: nil) { planes, count, _ in
+        // The bridge stamps from its own sample counter (`nextEncoderPTS`), so no pts rides along;
+        // the level log still gets where these samples sit in the source.
+        let seconds: Double? = sf.pointee.pts == Int64.min || srcTimeBase.den == 0 ? nil
+            : Double(sf.pointee.pts) * av_q2d(srcTimeBase)
+        shapingStage?.process(floats, frames: Int(produced), channels: channels, pts: nil,
+                              sourceSeconds: seconds) { planes, count, _ in
             writeShaped(planes, count: count, fifo: fifo)
         }
     }
