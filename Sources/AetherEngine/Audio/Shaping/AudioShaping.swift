@@ -51,12 +51,8 @@ public struct AudioShaping: Sendable, Equatable, Hashable {
     /// the remix matrix is scaled by it whenever a `maxChannels` cap folds the source into fewer
     /// channels, so the whole fold moves together, LFE included, before the limiter sees it. A
     /// source that is not folded (mono, stereo under a stereo cap, a binaural bed) is untouched.
-    ///
-    /// The fold is not normalized, so a loud scene in a film sums past full scale and the limiter
-    /// carries it. That suits a listener who wants the dialogue louder; a stereo system with real
-    /// bass that wants the film's peaks kept turns the fold down instead and turns the amplifier
-    /// up. -7.7 dB is the A/52 normalization of a 5.1 Lo/Ro fold, which no 5.1 fold without an LFE
-    /// can sum past. Like `lfeMixDB`, on its own it does not make shaping active.
+    /// Why a host turns it down: docs/formats.md › Audio shaping. Like `lfeMixDB`, on its own it does
+    /// not make shaping active.
     public var foldGainDB: Double
 
     /// Render a multichannel source to binaural stereo for headphones instead of folding it: every

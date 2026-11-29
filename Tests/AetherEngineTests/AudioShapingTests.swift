@@ -144,6 +144,12 @@ struct AudioShapingTests {
         let lifted = try #require(fold("5.1", "5.1", dialogueGain: 2, lfeMixDB: nil, foldGainDB: -12))
         let plain = try #require(fold("5.1", "5.1", dialogueGain: 2, lfeMixDB: nil))
         #expect(lifted == plain, "a lift with no fold is not turned down")
+        // A Dolby or DTS 5.1 decodes as 5.1(side), the bridge's default is 5.1: relabelled, not folded.
+        for (input, output) in [("5.1(side)", "5.1"), ("6.1", "6.1(back)")] {
+            let relabelled = try #require(fold(input, output, lfeMixDB: 7, foldGainDB: -12))
+            let asIs = try #require(fold(input, output, lfeMixDB: 7))
+            #expect(relabelled == asIs, "\(input) to \(output) is not turned down")
+        }
     }
 
     @Test("a fold gain alone is not active shaping, is clamped to a cut and named")

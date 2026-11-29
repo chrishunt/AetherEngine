@@ -80,7 +80,7 @@ struct AudioLevelMeterTests {
 
     @Test("a seek starts the minute it lands in; without times the clock runs on")
     func seeksAndUntimedChunks() {
-        let (_, seeked) = run([(0, tone(seconds: 5, amplitude: 0.1)), (600, tone(seconds: 5, amplitude: 0.1))])
+        let (_, seeked) = run([(0, tone(seconds: 6, amplitude: 0.1)), (600, tone(seconds: 5, amplitude: 0.1))])
         #expect(seeked.map { String($0.prefix(29)) } == ["[AudioShaping] levels 0:00:00", "[AudioShaping] levels 0:10:00",
                                                         "[AudioShaping] levels 0:00:00"], "\(seeked)")
         let (_, untimed) = run([(0, tone(seconds: 65, amplitude: 0.1))], timed: false)
@@ -94,5 +94,41 @@ struct AudioLevelMeterTests {
         #expect(lines[0].contains("silent, peak silent"), "\(lines[0])")
         meter.finish()
         #expect(lines.count == 2)
+    }
+
+    @Test("the session's loudness, summed from its minutes, matches one measurement of the whole")
+    func sessionMatchesOneMeasurement() {
+        let samples = tone(seconds: 60, amplitude: 0.05) + tone(seconds: 60, amplitude: 0.3)
+            + tone(seconds: 30, amplitude: 0.1)
+        let (meter, _) = run([(0, samples)])
+        var layout = AVChannelLayout()
+        av_channel_layout_default(&layout, 2)
+        defer { av_channel_layout_uninit(&layout) }
+        let reference = LoudnessNormalizer(targetLUFS: -36, maxGainDB: 0, sampleRate: Self.rate, layout: &layout)
+        samples.withUnsafeBufferPointer { reference.measure($0.baseAddress!, frames: samples.count / 2) }
+        let t = meter.totals
+        #expect(abs((t.lufs ?? 0) - (reference.integratedLUFS ?? 99)) < 0.1,
+                "summed \(String(describing: t.lufs)), measured whole \(String(describing: reference.integratedLUFS))")
+        #expect(abs(t.seconds - 150) < 0.01)
+        #expect(abs(20 * log10(Double(t.peak)) - 20 * log10(0.3)) < 0.1)
+    }
+
+    @Test("timestamps that jump back and forth fold into the minute in progress instead of a line per chunk")
+    func jitterDoesNotFlood() {
+        let chunk = tone(seconds: 1024.0 / 48_000, amplitude: 0.1)
+        let chunks = (0..<1_000).map { (start: $0 % 2 == 0 ? 0.0 : 600.0, samples: chunk) }
+        let (meter, lines) = run(chunks)
+        // About 21 s of audio: a line per 5 s at most, and the session.
+        #expect(lines.count <= 6, "\(lines.count) lines")
+        #expect(abs(meter.totals.seconds - 1_000 * 1024.0 / 48_000) < 0.01)
+    }
+
+    @Test("an implausible time is ignored and never traps")
+    func implausibleTimes() {
+        #expect(AudioLevelMeter.clock(1e19) == "1111111:06:40")
+        #expect(AudioLevelMeter.clock(-1e19) == "0:00:00")
+        #expect(AudioLevelMeter.clock(.infinity) == "0:00:00")
+        let (_, lines) = run([(1e19, tone(seconds: 1, amplitude: 0.1))])
+        #expect(lines.count == 2 && lines[0].hasPrefix("[AudioShaping] levels 0:00:00 1 s"), "\(lines)")
     }
 }

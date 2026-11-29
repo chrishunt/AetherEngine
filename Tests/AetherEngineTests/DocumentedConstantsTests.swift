@@ -301,6 +301,18 @@ final class DocumentedConstantsTests: XCTestCase {
         assertDocumented("of 576 lines or fewer", docs)
     }
 
+    func testShapingFoldGainAndLevelLogMatchDocumentation() throws {
+        let docs = try documentation()
+        XCTAssertEqual(AudioShaping.foldGainRange, -24 ... 0)
+        XCTAssertEqual(AudioShapingGraph.ceilingDBFS, -1)
+        XCTAssertEqual(AudioLevelMeter.minimumMinuteSeconds, 5)
+        assertDocumented("clamped to `AudioShaping.foldGainRange`, -24 to 0 dB", docs)
+        assertDocumented("`foldGainDB` (within `foldGainRange`, -24...0;", docs)
+        assertDocumented("**Fold gain (`foldGainDB`, -24 to 0 dB).**", docs)
+        assertDocumented("the seconds above -1 dBFS are the time the limiter acts", docs)
+        assertDocumented("A minute holds at least 5 s of audio", docs)
+    }
+
     private func documentation() throws -> String {
         let root = Self.repoRoot
         guard let readme = try? String(contentsOf: root.appendingPathComponent("README.md"), encoding: .utf8),

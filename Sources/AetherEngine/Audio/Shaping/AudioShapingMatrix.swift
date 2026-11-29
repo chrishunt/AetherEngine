@@ -14,7 +14,7 @@ import AetherLibswresample
 ///
 /// The matrix is not normalized: a fold that sums past full scale, and a lift on top of it, is caught
 /// by the limiter in `AudioShapingGraph`, which runs whenever shaping is active. Normalizing
-/// instead would buy headroom by turning everything down by the worst-case sum (7.6 dB on a 5.1 fold),
+/// instead would buy headroom by turning everything down by the worst-case sum (7.7 dB on a 5.1 fold),
 /// which is the opposite of what a viewer who cannot hear the dialogue asked for.
 enum AudioShapingMatrix {
 
@@ -63,11 +63,12 @@ enum AudioShapingMatrix {
         foldGain: Double
     ) -> [Double]? {
         let lift = dialogueGain.isFinite && dialogueGain > 1 ? dialogueGain : 1
-        // Same layout in and out folds nothing, so the LFE level and the fold gain have nothing to act on there.
+        // Same layout in and out folds nothing, so the LFE level has nothing to act on there.
         let lfe = lfeMixLevel.isFinite && lfeMixLevel > 0 ? lfeMixLevel : 0
-        let folds = av_channel_layout_compare(input, output) != 0
-        let gain = folds && foldGain.isFinite && foldGain > 0 ? foldGain : 1
-        if lift == 1, !folds { return nil }
+        // Only a fold into fewer channels is turned down: a relabel of the same count (a Dolby 5.1(side)
+        // into the bridge's default 5.1) moves each channel whole.
+        let gain = outCount < inCount && foldGain.isFinite && foldGain > 0 ? foldGain : 1
+        if lift == 1, av_channel_layout_compare(input, output) == 0 { return nil }
 
         var matrix = [Double](repeating: 0, count: inCount * outCount)
         // rematrix_volume stays 0: any positive value makes swr_build_matrix2 rescale a full
