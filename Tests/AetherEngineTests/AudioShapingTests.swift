@@ -163,6 +163,22 @@ struct AudioShapingTests {
         #expect(AudioShaping(maxChannels: 2, lfeMixDB: 7, foldGainDB: -12).summary == "max 2 ch, LFE +7.0 dB, fold -12.0 dB")
     }
 
+    @Test("a cap alone leaves a source it already fits on stream copy; anything else still shapes it")
+    func capAloneSkipsWhatItFits() {
+        let fold = AudioShaping(maxChannels: 2, lfeMixDB: 7, foldGainDB: -12)
+        #expect(!fold.isActive(forSourceChannels: 2) && !fold.isActive(forSourceChannels: 1), "nothing to fold")
+        #expect(fold.isActive(forSourceChannels: 6) && fold.isActive(forSourceChannels: 8))
+        #expect(fold.isActive(forSourceChannels: 0), "an unknown width keeps the shaping")
+        #expect(AudioShaping(maxChannels: 6).isActive(forSourceChannels: 8))
+        #expect(!AudioShaping(maxChannels: 6).isActive(forSourceChannels: 6))
+        var lifted = fold
+        lifted.dialogueGainDB = 6
+        #expect(lifted.isActive(forSourceChannels: 2), "a lift still shapes stereo")
+        var loud = fold
+        loud.loudnessTargetLUFS = -24
+        #expect(loud.isActive(forSourceChannels: 2), "a loudness target still shapes stereo")
+    }
+
     @Test("5.1 to stereo without a level drops the LFE, as before")
     func lfeDroppedByDefault() throws {
         let m = try #require(fold("5.1", "stereo", lfeMixDB: nil))

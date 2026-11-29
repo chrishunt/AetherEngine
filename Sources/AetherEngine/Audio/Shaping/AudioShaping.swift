@@ -173,10 +173,24 @@ public struct AudioShaping: Sendable, Equatable, Hashable {
 
     /// Whether this value changes anything for a source of `sourceChannels` channels (0 when not
     /// known yet). Binaural alone renders nothing for mono or stereo, so such a track keeps its
-    /// stream copy instead of a decode, a limiter and a FLAC encode that would change nothing.
+    /// stream copy instead of a decode, a limiter and a FLAC encode that would change nothing. A cap
+    /// alone (with its LFE level and fold gain) has nothing to fold in a source it already fits, so
+    /// such a track keeps its stream copy too, and its decoder's own dialogue level (Pizza Night fork).
     func isActive(forSourceChannels sourceChannels: Int32) -> Bool {
         guard isActive else { return false }
-        return !(isBinauralOnly && sourceChannels > 0 && sourceChannels <= 2)
+        if isBinauralOnly && sourceChannels > 0 && sourceChannels <= 2 { return false }
+        if let cap = clamped.maxChannels, isFoldOnly, sourceChannels > 0, sourceChannels <= Int32(cap) { return false }
+        return true
+    }
+
+    /// Whether a channel cap, with its LFE level and fold gain, is the only thing asked for.
+    var isFoldOnly: Bool {
+        var rest = clamped
+        guard rest.maxChannels != nil else { return false }
+        rest.maxChannels = nil
+        rest.lfeMixDB = nil
+        rest.foldGainDB = 0
+        return !rest.isActive
     }
 
     /// Whether binaural is the only thing asked for, so the object render may stay and render its

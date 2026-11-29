@@ -819,7 +819,7 @@ AVPlayer ends a muxed HLS item the moment its audio runs out, however much video
 | Fold gain | `foldGainDB` | Turns a fold down, LFE included, for headroom under the limiter |
 | Binaural | `binaural` | Renders surround and heights to stereo for headphones |
 
-**Channel cap (`maxChannels`).** The source is folded to at most that many channels with libswresample's own downmix (centre and surrounds at -3 dB, LFE dropped), the same fold the route would otherwise make. A cap decides the bridge encoder as a source with that many channels would, so a 5.1 source capped to stereo is FLAC, not stereo E-AC-3. A source is never upmixed.
+**Channel cap (`maxChannels`).** The source is folded to at most that many channels with libswresample's own downmix (centre and surrounds at -3 dB, LFE dropped), the same fold the route would otherwise make. A cap decides the bridge encoder as a source with that many channels would, so a 5.1 source capped to stereo is FLAC, not stereo E-AC-3. A source is never upmixed. A cap alone, with its LFE level and fold gain, leaves a source it already fits on stream copy: a stereo track under a stereo cap keeps its own decoder and its dialogue level.
 
 **LFE in the fold (`lfeMixDB`, -20 to +10 dB).** By default a fold that leaves the output without an LFE drops it. With a level set, the LFE is mixed into the fold instead (AE#1044).
 
